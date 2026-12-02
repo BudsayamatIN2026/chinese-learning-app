@@ -15,6 +15,7 @@
       --border: #e5e7eb;
       --ok: #15803d;
       --err: #b91c1c;
+      --soft-bg: #fef2f2;
     }
     * { box-sizing: border-box; }
     body {
@@ -45,6 +46,58 @@
       margin-bottom: 14px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.04);
     }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 560px) {
+      .form-grid { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: var(--text);
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--primary);
+    }
+    .student-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--soft-bg);
+      border: 1px solid #fecaca;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .student-meta {
+      font-size: 0.92rem;
+    }
+    .score-pill {
+      display: inline-block;
+      margin-top: 4px;
+      background: #fff;
+      border: 1px solid #fca5a5;
+      color: var(--primary-dark);
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
     .vocab-item {
       display: flex;
       justify-content: space-between;
@@ -73,11 +126,16 @@
       color: var(--primary);
       border: 1px solid var(--primary);
     }
-    .btn-outline:hover { background: #fef2f2; }
+    .btn-outline:hover { background: var(--soft-bg); }
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 0.82rem;
+    }
     .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .feedback { margin-top: 10px; font-weight: 600; font-size: 0.95rem; }
     .ok { color: var(--ok); }
     .err { color: var(--err); }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
@@ -87,6 +145,43 @@
   </header>
 
   <main class="container">
+    <!-- ส่วนลงชื่อเข้าใช้ด้วยชื่อและรหัสนักเรียน -->
+    <section class="card" id="login-card">
+      <h2 style="margin-top:0; font-size:1.1rem;">เข้าสู่ระบบผู้เรียน</h2>
+      <p style="margin:0; font-size:0.88rem; color:var(--muted);">
+        กรอกชื่อและรหัสนักเรียนเพื่อบันทึกคะแนนการฝึกทำแบบฝึกหัด
+      </p>
+      <form id="login-form">
+        <div class="form-grid">
+          <div>
+            <label for="student-name">ชื่อนักเรียน</label>
+            <input id="student-name" type="text" placeholder="เช่น มะลิ" required />
+          </div>
+          <div>
+            <label for="student-id">รหัสนักเรียน</label>
+            <input id="student-id" type="text" placeholder="เช่น 69001" required />
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <button type="submit">เข้าสู่ระบบ</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ส่วนแสดงสถานะนักเรียนที่ล็อกอินแล้ว -->
+    <section class="card hidden" id="student-session-card">
+      <div class="student-bar">
+        <div class="student-meta">
+          <div>
+            ผู้เรียน: <strong id="display-student-name"></strong>
+            (<span id="display-student-id"></span>)
+          </div>
+          <div class="score-pill" id="display-student-score">คะแนนสะสม: 0 คะแนน</div>
+        </div>
+        <button class="btn-outline btn-sm" id="logout-btn" type="button">ออกจากระบบ</button>
+      </div>
+    </section>
+
     <section class="card">
       <h2 style="margin-top:0; font-size:1.1rem;">คำศัพท์พื้นฐาน (กดฟังเสียงได้)</h2>
       <div id="vocab-list"></div>
@@ -111,6 +206,70 @@
       { hanzi: "请", pinyin: "qǐng", meaning: "เชิญ / กรุณา" },
       { hanzi: "爱", pinyin: "ài", meaning: "รัก" }
     ];
+
+    const STORAGE_KEY = "chinese_app_student_session_v1";
+    const SCORES_KEY = "chinese_app_student_scores_v1";
+
+    let currentStudent = null;
+    let studentScores = JSON.parse(localStorage.getItem(SCORES_KEY) || "{}");
+
+    const loginCard = document.getElementById("login-card");
+    const sessionCard = document.getElementById("student-session-card");
+    const loginForm = document.getElementById("login-form");
+    const nameInput = document.getElementById("student-name");
+    const idInput = document.getElementById("student-id");
+    const displayName = document.getElementById("display-student-name");
+    const displayId = document.getElementById("display-student-id");
+    const displayScore = document.getElementById("display-student-score");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    function getStudentScore(studentId) {
+      return studentScores[studentId] || { score: 0, answered: 0 };
+    }
+
+    function saveStudentScores() {
+      localStorage.setItem(SCORES_KEY, JSON.stringify(studentScores));
+    }
+
+    function renderAuthUI() {
+      if (currentStudent) {
+        loginCard.classList.add("hidden");
+        sessionCard.classList.remove("hidden");
+        displayName.textContent = currentStudent.name;
+        displayId.textContent = currentStudent.id;
+        const stats = getStudentScore(currentStudent.id);
+        displayScore.textContent = `คะแนนสะสม: ${stats.score} คะแนน (ทำแล้ว ${stats.answered} ข้อ)`;
+      } else {
+        loginCard.classList.remove("hidden");
+        sessionCard.classList.add("hidden");
+      }
+    }
+
+    loginForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      const id = idInput.value.trim();
+      if (!name || !id) return;
+
+      currentStudent = { name, id };
+      if (!studentScores[id]) {
+        studentScores[id] = { name, score: 0, answered: 0 };
+        saveStudentScores();
+      } else {
+        studentScores[id].name = name;
+        saveStudentScores();
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentStudent));
+      renderAuthUI();
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      currentStudent = null;
+      localStorage.removeItem(STORAGE_KEY);
+      nameInput.value = "";
+      idInput.value = "";
+      renderAuthUI();
+    });
 
     function speakChinese(text) {
       if (!("speechSynthesis" in window)) {
@@ -141,12 +300,14 @@
     });
 
     let currentIdx = 0;
+    let answeredCurrentQuestion = false;
     const qEl = document.getElementById("quiz-question");
     const cEl = document.getElementById("quiz-choices");
     const fEl = document.getElementById("quiz-feedback");
 
     function renderQuiz() {
       const target = vocab[currentIdx];
+      answeredCurrentQuestion = false;
       fEl.textContent = "";
       fEl.className = "feedback";
       qEl.textContent = `คำว่า "${target.hanzi}" (${target.pinyin}) แปลว่าอะไร?`;
@@ -162,7 +323,20 @@
         btn.className = "btn-outline";
         btn.textContent = opt;
         btn.addEventListener("click", () => {
-          if (opt === target.meaning) {
+          const isCorrect = opt === target.meaning;
+          if (!answeredCurrentQuestion) {
+            answeredCurrentQuestion = true;
+            if (currentStudent) {
+              const stats = getStudentScore(currentStudent.id);
+              stats.answered += 1;
+              if (isCorrect) stats.score += 1;
+              studentScores[currentStudent.id] = stats;
+              saveStudentScores();
+              renderAuthUI();
+            }
+          }
+
+          if (isCorrect) {
             fEl.textContent = "ถูกต้องค่ะ! เก่งมาก";
             fEl.className = "feedback ok";
           } else {
@@ -179,6 +353,16 @@
       renderQuiz();
     });
 
+    const savedSession = localStorage.getItem(STORAGE_KEY);
+    if (savedSession) {
+      try {
+        currentStudent = JSON.parse(savedSession);
+      } catch (_) {
+        currentStudent = null;
+      }
+    }
+
+    renderAuthUI();
     renderQuiz();
   </script>
 </body>
